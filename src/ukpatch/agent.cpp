@@ -6,7 +6,8 @@
 #include "agent.h"
 
 #include <commctrl.h>
-#include <commdlg.h>
+#include <objbase.h>
+#include <windowsx.h>
 
 #include <iterator>
 #include <set>
@@ -95,11 +96,15 @@ private:
     void dlgFillRules(HWND);
     void dlgAdd(HWND);
     void dlgRemove(HWND);
-    void dlgBrowse(HWND);
     void dlgSelectRule(HWND);
     void dlgStatus(HWND, const std::wstring& extra = L"");
+    bool finderStart(HWND, POINT clientPt);
+    void finderTrack(HWND);
+    void finderEnd(HWND, bool accept);
 
     HWND wnd_ = nullptr;
+    bool finding_ = false;           // dragging the finder crosshair
+    std::wstring findingExe_;        // app under the cursor while dragging
     HWND dlg_ = nullptr;
     UniKey unikey_;
     AppConfig cfg_;
@@ -315,7 +320,18 @@ INT_PTR Agent::onDialog(HWND d, UINT m, WPARAM w, LPARAM l) {
             dlgInit(d);
             return TRUE;
         case WM_TIMER:
-            if (w == kTimerStatus) dlgStatus(d);
+            if (w == kTimerStatus && !finding_) dlgStatus(d);
+            return TRUE;
+        case WM_LBUTTONDOWN:
+            return finderStart(d, POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)});
+        case WM_MOUSEMOVE:
+            if (finding_) finderTrack(d);
+            return finding_;
+        case WM_LBUTTONUP:
+            if (finding_) finderEnd(d, true);
+            return TRUE;
+        case WM_CAPTURECHANGED:
+            if (finding_) finderEnd(d, false);  // Esc, Alt+Tab, ...
             return TRUE;
         case WM_NOTIFY: {
             auto* hdr = reinterpret_cast<NMHDR*>(l);
@@ -333,7 +349,6 @@ INT_PTR Agent::onDialog(HWND d, UINT m, WPARAM w, LPARAM l) {
                 case IDC_APP:
                     if (HIWORD(w) == CBN_DROPDOWN) dlgFillApps(d);
                     return TRUE;
-                case IDC_BROWSE: dlgBrowse(d); return TRUE;
                 case IDC_ADD: dlgAdd(d); return TRUE;
                 case IDC_REMOVE: dlgRemove(d); return TRUE;
                 case IDCANCEL: DestroyWindow(d); return TRUE;
@@ -374,6 +389,7 @@ void Agent::dlgInit(HWND d) {
     ListView_InsertColumn(list, 1, &col);
 
     SendDlgItemMessageW(d, IDC_APP, CB_LIMITTEXT, MAX_PATH, 0);
+    SendDlgItemMessageW(d, IDC_FINDER, STM_SETICON, reinterpret_cast<WPARAM>(LoadCursorW(nullptr, IDC_CROSS)), 0);
     dlgFillApps(d);
     dlgFillRules(d);
     dlgStatus(d);
@@ -471,17 +487,6 @@ void Agent::dlgRemove(HWND d) {
     dlgStatus(d, std::wstring(L"Đã xóa: ") + exe);
 }
 
-void Agent::dlgBrowse(HWND d) {
-    wchar_t file[MAX_PATH] = {};
-    OPENFILENAMEW ofn{sizeof(ofn)};
-    ofn.hwndOwner = d;
-    ofn.lpstrFilter = L"Ứng dụng (*.exe)\0*.exe\0Tất cả\0*.*\0";
-    ofn.lpstrFile = file;
-    ofn.nMaxFile = MAX_PATH;
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
-    if (GetOpenFileNameW(&ofn)) SetDlgItemTextW(d, IDC_APP, exeKey(file).c_str());
-}
-
 void Agent::dlgStatus(HWND d, const std::wstring& extra) {
     int st = ensureUniKey() ? unikey_.state() : -1;
     std::wstring s = st < 0   ? L"Không đọc được trạng thái UniKey (bản UniKey không hỗ trợ)"
@@ -495,10 +500,64 @@ void Agent::dlgStatus(HWND d, const std::wstring& extra) {
     SetDlgItemTextW(d, IDC_STATUS, s.c_str());
 }
 
+// ---- finder: drag the crosshair onto any window to pick its .exe ----------
+// (the static control has no SS_NOTIFY, so clicks on it reach the dialog)
+
+std::wstring exeAtCursor() {
+    POINT pt;
+    GetCursorPos(&pt);
+    HWND w = GetAncestor(WindowFromPoint(pt), GA_ROOT);
+    DWORD pid = 0;
+    if (w) GetWindowThreadProcessId(w, &pid);
+    if (!pid || pid == GetCurrentProcessId()) return L"";
+    return processExe(pid);
+}
+
+bool Agent::finderStart(HWND d, POINT clientPt) {
+    RECT rc;
+    GetWindowRect(GetDlgItem(d, IDC_FINDER), &rc);
+    MapWindowPoints(nullptr, d, reinterpret_cast<POINT*>(&rc), 2);
+    if (!PtInRect(&rc, clientPt)) return FALSE;
+    finding_ = true;
+    findingExe_.clear();
+    SendDlgItemMessageW(d, IDC_FINDER, STM_SETICON, 0, 0);  // the crosshair "leaves" its box
+    SetCapture(d);
+    SetCursor(LoadCursorW(nullptr, IDC_CROSS));
+    SetDlgItemTextW(d, IDC_STATUS, L"Kéo tới cửa sổ ứng dụng cần chọn rồi thả chuột...");
+    return TRUE;
+}
+
+void Agent::finderTrack(HWND d) {
+    std::wstring exe = exeAtCursor();
+    if (exe == findingExe_) return;
+    findingExe_ = exe;
+    SetDlgItemTextW(d, IDC_STATUS, exe.empty() ? L"Kéo tới cửa sổ ứng dụng cần chọn rồi thả chuột..."
+                                               : (L"Thả để chọn: " + exe).c_str());
+}
+
+void Agent::finderEnd(HWND d, bool accept) {
+    finding_ = false;  // before ReleaseCapture: it sends WM_CAPTURECHANGED
+    if (GetCapture() == d) ReleaseCapture();
+    SendDlgItemMessageW(d, IDC_FINDER, STM_SETICON, reinterpret_cast<WPARAM>(LoadCursorW(nullptr, IDC_CROSS)), 0);
+    std::wstring exe = accept ? exeAtCursor() : L"";
+    if (exe.empty()) {
+        dlgStatus(d, accept ? L"Không nhận ra ứng dụng ở chỗ vừa thả." : L"");
+        return;
+    }
+    SetDlgItemTextW(d, IDC_APP, exe.c_str());
+    dlgStatus(d, L"Đã chọn: " + exe + L" — chọn chế độ rồi bấm Thêm");
+    SetFocus(GetDlgItem(d, IDC_MODE));
+}
+
 DWORD WINAPI AgentThread(void*) {
+    // Shell/COM based controls expect an STA on the UI thread. (There is no
+    // file-open dialog: it loads shell extensions into UniKey and crashed
+    // in combase/urlmon — the finder crosshair replaces it.)
+    HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&icc);
     g_agent.run();
+    if (SUCCEEDED(com)) CoUninitialize();
     return 0;
 }
 

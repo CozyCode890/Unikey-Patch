@@ -34,7 +34,7 @@ add_library(ukpatch SHARED
 )
 set_target_properties(ukpatch PROPERTIES PREFIX "" OUTPUT_NAME ukpatch)
 target_include_directories(ukpatch PRIVATE src/common src/ukpatch)
-target_link_libraries(ukpatch PRIVATE user32 kernel32 shell32 comctl32 comdlg32 advapi32)
+target_link_libraries(ukpatch PRIVATE user32 kernel32 shell32 comctl32 advapi32 ole32)
 
 # Installed next to UniKeyNT.exe (repository root).
 install(TARGETS ukpatch RUNTIME DESTINATION .)

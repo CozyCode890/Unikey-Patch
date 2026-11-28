@@ -141,7 +141,8 @@ Mở cửa sổ cấu hình bằng mục **"Bật/tắt theo ứng dụng..."** 
 
 Cửa sổ **"UniKey – Bật/tắt theo ứng dụng"** gồm:
 
-- Ô chọn ứng dụng: chọn từ danh sách ứng dụng đang mở, gõ trực tiếp tên `.exe`, hoặc nhấn nút **"Duyệt..."**.
+- Ô chọn ứng dụng: chọn từ danh sách ứng dụng đang mở, gõ trực tiếp tên `.exe`, hoặc **nhấn giữ dấu ngắm (+) bên phải ô, kéo tới cửa sổ cần chọn rồi thả** — tên file `.exe` của cửa sổ đó được điền tự động (trong lúc kéo, dòng trạng thái hiện tên ứng dụng dưới con trỏ).
+- Không có nút chọn file `.exe` từ ổ đĩa: hộp thoại mở file của Windows nạp shell extension vào tiến trình UniKey và từng làm UniKey crash, nên đã bị bỏ.
 - Chọn chế độ và nút **"Thêm / Cập nhật"**.
 - Danh sách luật (nhấn phím `Delete` hoặc nút **"Xóa"** để xóa).
 - Dòng hiển thị trạng thái UniKey.

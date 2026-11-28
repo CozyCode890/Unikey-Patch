@@ -9,9 +9,9 @@ STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMEN
 CAPTION "UniKey – Bật/tắt theo ứng dụng"
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
-    LTEXT           "Ứng dụng (tên file .exe):", -1, 10, 10, 200, 9
-    COMBOBOX        IDC_APP, 10, 21, 206, 150, CBS_DROPDOWN | CBS_SORT | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON      "Duyệt...", IDC_BROWSE, 222, 20, 80, 14
+    LTEXT           "Ứng dụng (.exe): gõ tên, chọn trong danh sách, hoặc kéo dấu ngắm thả vào cửa sổ:", -1, 10, 10, 292, 9
+    COMBOBOX        IDC_APP, 10, 21, 262, 150, CBS_DROPDOWN | CBS_SORT | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "", IDC_FINDER, "Static", SS_ICON | SS_CENTERIMAGE | SS_REALSIZECONTROL | SS_SUNKEN, 278, 19, 24, 16
     LTEXT           "Khi ứng dụng được chọn (focus):", -1, 10, 41, 200, 9
     COMBOBOX        IDC_MODE, 10, 52, 206, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     DEFPUSHBUTTON   "Thêm / Cập nhật", IDC_ADD, 222, 51, 80, 14
