@@ -35,4 +35,11 @@ target_link_libraries(ukcommon PUBLIC user32 kernel32)
 add_executable(ukctl src/ukctl/main.cpp src/ukctl/ukctl.rc)
 target_link_libraries(ukctl PRIVATE ukcommon shell32)
 
-install(TARGETS ukctl RUNTIME DESTINATION bin)
+# ukapps — background per-app rules + settings window.
+add_executable(ukapps WIN32 src/ukapps/main.cpp src/ukapps/ukapps.rc)
+target_include_directories(ukapps PRIVATE src/ukapps)
+target_link_libraries(ukapps PRIVATE ukcommon comctl32 comdlg32 shell32 advapi32)
+set_source_files_properties(src/ukapps/ukapps.rc PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ukapps/ukapps.manifest;${CMAKE_CURRENT_SOURCE_DIR}/src/ukapps/app.ico")
+
+install(TARGETS ukctl ukapps RUNTIME DESTINATION bin)
