@@ -1,8 +1,12 @@
 import os
+import sys
 import shutil
 import ctypes
 import subprocess
 from ctypes import wintypes
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+
 
 def has_new_icons(exe_path):
     with open(exe_path, 'rb') as f:
@@ -54,8 +58,7 @@ def has_new_icons(exe_path):
 
 def inject_icons(exe_path):
     possible_dirs = [
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icon-tools'),
-        r"C:\Users\LETHAIDUCTUNG\UniKey\icon-tools"
+        os.path.join(REPO_ROOT, 'patches', 'icons'),
     ]
     icon_dir = None
     for d in possible_dirs:
@@ -64,7 +67,7 @@ def inject_icons(exe_path):
             break
 
     if not icon_dir:
-        print("[*] icon-tools directory not found, skipping icon injection.")
+        print("[*] patches/icons directory not found, skipping icon injection.")
         return
 
     inject_script = os.path.join(icon_dir, 'inject.ps1')
@@ -208,10 +211,9 @@ def patch_file(exe_path):
     print(f"Verification passed! Finished patching {exe_path}")
 
 if __name__ == '__main__':
-    targets = [
-        r"C:\Users\LETHAIDUCTUNG\Downloads\unikey46RC2-230919-win64\UniKeyNT.exe",
-        r"C:\Users\LETHAIDUCTUNG\UniKey\UniKeyNT.exe"
-    ]
+    # Usage: python patch_unikey_winspace.py [path\to\UniKeyNT.exe ...]
+    # Default target: UniKeyNT.exe at the repository root.
+    targets = sys.argv[1:] or [os.path.join(REPO_ROOT, 'UniKeyNT.exe')]
     for t in targets:
         if os.path.exists(t):
             patch_file(t)
