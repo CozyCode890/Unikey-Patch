@@ -22,7 +22,7 @@ Bản vá nhị phân và DLL mở rộng cho **UniKey 4.6 RC2 x64** (build 2309
   - Đổi phím tắt chuyển chế độ V/E từ `Alt+Z` sang `Win+Space` và thay bộ icon khay V/E kiểu outline.
   - Chèn thêm một import (`ukpatch.dll!UkPatchLoad`) để Windows tự động nạp `ukpatch.dll` đặt cạnh `UniKeyNT.exe`. Nếu thiếu `ukpatch.dll`, UniKey sẽ không khởi động được.
 - **CLI tích hợp trong `UniKeyNT.exe`**: đọc, đặt, chuyển đổi trạng thái V/E và quản lý luật theo ứng dụng trực tiếp qua `UniKeyNT.exe`, thời gian thực thi khoảng ~30 ms mỗi lần gọi (đo thực tế: 10 lần `--get` ≈ 0,32 s).
-- **Bật/tắt theo ứng dụng (kiểu EVKey)**: tự động chuyển V/E hoặc loại trừ (giữ tiếng Anh) theo tiến trình đang focus, mở giao diện cài đặt ngay từ menu chuột phải của icon UniKey dưới khay hệ thống hoặc qua CLI.
+- **Bật/tắt theo ứng dụng (kiểu EVKey)**: tự động chuyển V/E hoặc loại trừ (giữ tiếng Anh) theo tiến trình đang focus, mở giao diện cài đặt từ menu chuột phải của icon UniKey dưới khay hệ thống, nút **`...`** trong bảng điều khiển UniKey hoặc qua CLI.
 
 ## Cách hoạt động
 
@@ -31,6 +31,7 @@ Khi `UniKeyNT.exe` khởi động bình thường, Windows nạp `ukpatch.dll` v
 1. **Cửa sổ ẩn nhận lệnh**: tiếp nhận và xử lý các yêu cầu từ CLI.
 2. **Theo dõi ứng dụng đang focus**: áp dụng luật bật/tắt theo ứng dụng khi người dùng chuyển cửa sổ.
 3. **Hook `TrackPopupMenu`**: chèn mục **"Bật/tắt theo ứng dụng..."** (hoặc **"Per-app V/E rules..."** khi dùng giao diện tiếng Anh) vào menu chuột phải của icon UniKey dưới khay hệ thống, nằm ngay phía trên mục **Configuration / Bảng điều khiển**.
+4. **Hook `WH_CBT` trên luồng giao diện**: khi hộp thoại cấu hình (resource `129`) của UniKey được kích hoạt, thu hẹp ô **"Bật/Tắt theo từng ứng dụng"** (id `1041`), chèn nút **`...`** ngay bên phải (tooltip `"Bật/tắt theo ứng dụng..."`) và subclass hộp thoại để bắt sự kiện click.
 
 Chi tiết tương tác nội bộ:
 
@@ -135,7 +136,7 @@ Khi gõ tay trực tiếp trong terminal, kết quả vẫn được in ra (có 
 
 ## Bật/tắt theo ứng dụng
 
-Mở cửa sổ cấu hình bằng mục **"Bật/tắt theo ứng dụng..."** (giao diện tiếng Anh: **"Per-app V/E rules..."**) trong menu chuột phải của icon UniKey dưới khay, hoặc chạy `UniKeyNT.exe --apps ui`.
+Mở cửa sổ cấu hình theo một trong ba cách: chọn mục **"Bật/tắt theo ứng dụng..."** (giao diện tiếng Anh: **"Per-app V/E rules..."**) trong menu chuột phải của icon UniKey dưới khay; bấm nút **`...`** ngay bên phải ô **"Bật/Tắt theo từng ứng dụng"** trong phần **Mở rộng → Hệ thống** của bảng điều khiển UniKey; hoặc chạy `UniKeyNT.exe --apps ui`.
 
 ### Giao diện cài đặt
 

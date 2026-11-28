@@ -75,6 +75,7 @@ bool vietGui() {
 class Agent {
 public:
     void run();
+    HWND window() const { return wnd_; }
     BOOL trackPopupMenu(HMENU, UINT, int, int, int, HWND, const RECT*);
 
 private:
@@ -147,6 +148,73 @@ void patchIat(const char* dll, const char* func, void* hook, void** orig) {
     }
 }
 
+// ------------------------------------------- button in UniKey's own dialog ---
+// UniKey's configuration dialog (resource 129) has a "Per-app On/Off Mode"
+// checkbox (id 1041, UniKey's PerAppMode). Like the "..." button next to the
+// input method box, we put a "..." button right of that checkbox which opens
+// the per-app rules window. Everything here runs on UniKey's UI thread.
+
+constexpr int kCfgPerAppCheck = 1041;  // "Per-app On/Off Mode"
+constexpr int kCfgWinSpace = 1005;     // "WIN + SPACE" radio: identifies dialog 129
+constexpr int kCfgDotsButton = 1105;   // existing "..." button, used as size template
+constexpr int kCfgOurButton = 0xE1A1;
+HHOOK g_cbtHook = nullptr;
+
+LRESULT CALLBACK ConfigDialogSubclass(HWND d, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
+    if (m == WM_COMMAND && LOWORD(w) == kCfgOurButton && HIWORD(w) == BN_CLICKED) {
+        if (HWND a = g_agent.window()) PostMessageW(a, kMsgShowUi, 0, 0);
+        return 0;
+    }
+    if (m == WM_NCDESTROY) RemoveWindowSubclass(d, ConfigDialogSubclass, id);
+    return DefSubclassProc(d, m, w, l);
+}
+
+void addButtonToConfigDialog(HWND d) {
+    HWND check = GetDlgItem(d, kCfgPerAppCheck);
+    if (!check || !GetDlgItem(d, kCfgWinSpace) || GetDlgItem(d, kCfgOurButton)) return;
+
+    RECT rc, dots{};
+    GetWindowRect(check, &rc);
+    MapWindowPoints(nullptr, d, reinterpret_cast<POINT*>(&rc), 2);
+    if (HWND t = GetDlgItem(d, kCfgDotsButton)) GetWindowRect(t, &dots);
+    int bw = dots.right - dots.left, bh = dots.bottom - dots.top;
+    if (bw <= 0 || bh <= 0) {  // fallback: 19x14 dialog units
+        RECT du{0, 0, 19, 14};
+        MapDialogRect(d, &du);
+        bw = du.right;
+        bh = du.bottom;
+    }
+    const int gap = bw / 6;
+    const int checkW = (rc.right - rc.left) - bw - gap;
+    if (checkW < bw) return;  // no room
+    SetWindowPos(check, nullptr, 0, 0, checkW, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+
+    const int y = rc.top + ((rc.bottom - rc.top) - bh) / 2;
+    HWND btn = CreateWindowExW(0, L"BUTTON", L"...", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                               rc.left + checkW + gap, y, bw, bh, d, reinterpret_cast<HMENU>(kCfgOurButton), g_dll,
+                               nullptr);
+    if (!btn) return;
+    SendMessageW(btn, WM_SETFONT, SendMessageW(d, WM_GETFONT, 0, 0), TRUE);
+    SetWindowPos(btn, check, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);  // tab order after checkbox
+
+    if (HWND tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP, 0, 0, 0, 0, d,
+                                   nullptr, g_dll, nullptr)) {
+        TTTOOLINFOW ti{};
+        ti.cbSize = sizeof(ti);
+        ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+        ti.hwnd = d;
+        ti.uId = reinterpret_cast<UINT_PTR>(btn);
+        ti.lpszText = const_cast<wchar_t*>(vietGui() ? L"Bật/tắt theo ứng dụng..." : L"Per-app V/E rules...");
+        SendMessageW(tip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&ti));
+    }
+    SetWindowSubclass(d, ConfigDialogSubclass, 1, 0);
+}
+
+LRESULT CALLBACK CbtProc(int code, WPARAM w, LPARAM l) {
+    if (code == HCBT_ACTIVATE) addButtonToConfigDialog(reinterpret_cast<HWND>(w));
+    return CallNextHookEx(g_cbtHook, code, w, l);
+}
+
 // ------------------------------------------------------------------ agent ---
 
 void Agent::run() {
@@ -156,6 +224,8 @@ void Agent::run() {
     while (!(mainWnd = findOwnMainWindow())) Sleep(100);
     unikey_.attach(mainWnd);
     hookTrayMenu();
+    // Watch UniKey's UI thread for its configuration dialog (see above).
+    g_cbtHook = SetWindowsHookExW(WH_CBT, CbtProc, g_dll, GetWindowThreadProcessId(mainWnd, nullptr));
     cfg_.load();
 
     WNDCLASSEXW wc{sizeof(wc)};
