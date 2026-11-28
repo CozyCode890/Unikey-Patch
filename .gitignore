@@ -18,3 +18,6 @@ __pycache__/
 # IDE directories
 .vscode/
 .idea/
+
+# Per-app rules written by ukpatch.dll at runtime
+ukpatch.ini

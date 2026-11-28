@@ -1,5 +1,4 @@
-// Per-application rules shared by ukapps (daemon + settings dialog) and
-// ukctl (command line). Stored in ukapps.ini next to the executables:
+// Per-application rules, stored in ukpatch.ini next to UniKeyNT.exe:
 //
 //   [Apps]
 //   code.exe=en             ; vn | en | off
@@ -23,6 +22,11 @@ enum class AppRule { Vietnamese, English, Exclude };
 const wchar_t* ruleName(AppRule r);                    // "vn" / "en" / "off"
 bool parseRule(const std::wstring& s, AppRule* out);   // vn|en|off (+ aliases)
 
+// Accepts vn/vi/v/on/1 and en/e/off/0 (case-insensitive). Returns -1 if unknown.
+int parseMode(const std::wstring& s);
+// "vn" / "en"
+const wchar_t* modeName(int state);
+
 struct AppConfig {
     std::map<std::wstring, AppRule> rules;  // key: lower-case exe file name
 
@@ -34,13 +38,16 @@ struct AppConfig {
 // Lower-case file name of a path ("C:\\X\\Code.exe" -> "code.exe").
 std::wstring exeKey(const std::wstring& pathOrName);
 
-// Directory of the running executable, without trailing backslash.
-std::wstring moduleDir();
+// Directory of the process executable (UniKeyNT.exe), no trailing backslash.
+std::wstring exeDir();
 
-// ukapps daemon window, used by ukctl and the dialog to notify it.
-constexpr wchar_t kDaemonClass[] = L"UniKeyPatch.ukapps";
-constexpr UINT kMsgReload = WM_APP + 1;   // config file changed
-constexpr UINT kMsgShowUi = WM_APP + 2;   // open settings dialog
-constexpr UINT kMsgQuit = WM_APP + 3;     // stop the daemon
+// Hidden window created by ukpatch.dll inside the running UniKey. The
+// command line (UniKeyNT.exe --get ...) talks to it with SendMessage.
+constexpr wchar_t kAgentClass[] = L"UniKeyPatch.Agent";
+constexpr UINT kMsgGet = WM_APP + 10;     // -> 1 (V), 0 (E), -1 error
+constexpr UINT kMsgSet = WM_APP + 11;     // wParam 1/0 -> new state or -1
+constexpr UINT kMsgToggle = WM_APP + 12;  // -> new state or -1
+constexpr UINT kMsgReload = WM_APP + 13;  // ukpatch.ini changed
+constexpr UINT kMsgShowUi = WM_APP + 14;  // open the per-app settings window
 
 }  // namespace uk

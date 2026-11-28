@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(UnikeyPatch VERSION 0.1.0 LANGUAGES CXX RC)
+project(UnikeyPatch VERSION 0.2.0 LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "Build with a 64-bit Windows toolchain (UniKey 4.6 x64 is the target).")
@@ -16,30 +16,25 @@ add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WIN
 
 if(MINGW)
     add_compile_options(-Wall -Wextra -Wno-cast-function-type -Wno-missing-field-initializers)
-    # Self-contained executables: no libstdc++/libgcc DLLs next to them.
-    add_link_options(-static -municode $<$<CONFIG:Release>:-s>)
+    # Self-contained DLL: no libstdc++/libgcc DLLs next to UniKey.
+    add_link_options(-static $<$<CONFIG:Release>:-s>)
 endif()
 
 # RC files include version.h
 set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} -I${CMAKE_CURRENT_SOURCE_DIR}/src/common")
 
-# Shared code: talking to UniKey + per-app rule storage.
-add_library(ukcommon STATIC
-    src/common/ukbridge.cpp
+# ukpatch.dll — loaded by the patched UniKeyNT.exe (extra import entry).
+add_library(ukpatch SHARED
     src/common/appconfig.cpp
+    src/ukpatch/dllmain.cpp
+    src/ukpatch/cli.cpp
+    src/ukpatch/agent.cpp
+    src/ukpatch/unikey.cpp
+    src/ukpatch/ukpatch.rc
 )
-target_include_directories(ukcommon PUBLIC src/common)
-target_link_libraries(ukcommon PUBLIC user32 kernel32)
+set_target_properties(ukpatch PROPERTIES PREFIX "" OUTPUT_NAME ukpatch)
+target_include_directories(ukpatch PRIVATE src/common src/ukpatch)
+target_link_libraries(ukpatch PRIVATE user32 kernel32 shell32 comctl32 comdlg32 advapi32)
 
-# ukctl — command line (vim / editor integration).
-add_executable(ukctl src/ukctl/main.cpp src/ukctl/ukctl.rc)
-target_link_libraries(ukctl PRIVATE ukcommon shell32)
-
-# ukapps — background per-app rules + settings window.
-add_executable(ukapps WIN32 src/ukapps/main.cpp src/ukapps/ukapps.rc)
-target_include_directories(ukapps PRIVATE src/ukapps)
-target_link_libraries(ukapps PRIVATE ukcommon comctl32 comdlg32 shell32 advapi32)
-set_source_files_properties(src/ukapps/ukapps.rc PROPERTIES
-    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ukapps/ukapps.manifest;${CMAKE_CURRENT_SOURCE_DIR}/src/ukapps/app.ico")
-
-install(TARGETS ukctl ukapps RUNTIME DESTINATION bin)
+# Installed next to UniKeyNT.exe (repository root).
+install(TARGETS ukpatch RUNTIME DESTINATION .)

@@ -1,54 +1,76 @@
 # Unikey-Patch
 
-Bộ bản vá nhị phân và công cụ đi kèm cho **UniKey 4.6 RC2 x64** (build 230919, mã nguồn đóng). Dự án bổ sung phím tắt `Win+Space`, bộ icon V/E kiểu outline, CLI điều khiển trạng thái (`ukctl.exe`) và công cụ tự động bật/tắt theo ứng dụng (`ukapps.exe`) mà không can thiệp ghi bộ nhớ UniKey cho các tính năng mới.
+Bản vá nhị phân và DLL mở rộng cho **UniKey 4.6 RC2 x64** (build 230919 — bản cuối, không có bản mới). Không còn công cụ chạy kèm tách rời: mọi tính năng được vá thẳng vào tiến trình UniKey thông qua `ukpatch.dll` đặt cạnh `UniKeyNT.exe`.
 
 ## Mục lục
 
 - [Tính năng](#tính-năng)
+- [Cách hoạt động](#cách-hoạt-động)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Cài đặt & build](#cài-đặt--build)
-- [ukctl – Công cụ dòng lệnh](#ukctl--công-cụ-dòng-lệnh)
-- [ukapps – Bật/tắt theo ứng dụng](#ukapps--bậttắt-theo-ứng-dụng)
+- [CLI điều khiển](#cli-điều-khiển)
+- [Bật/tắt theo ứng dụng](#bậttắt-theo-ứng-dụng)
 - [Dùng với VS Code Vim](#dùng-với-vs-code-vim)
-- [Vá nhị phân UniKey (Win+Space, icon)](#vá-nhị-phân-unikey-winspace-icon)
+- [Vá nhị phân UniKey (Win+Space, icon, loader)](#vá-nhị-phân-unikey-winspace-icon-loader)
 - [Giới hạn đã biết](#giới-hạn-đã-biết)
 - [Ghi chú phát triển](#ghi-chú-phát-triển)
 - [Giấy phép & ghi công](#giấy-phép--ghi-công)
 
 ## Tính năng
 
-- **Vá nhị phân UniKey (`UniKeyNT.exe`)**: thay phím tắt chuyển chế độ V/E từ `Alt+Z` sang `Win+Space` và thay bộ icon khay V/E kiểu outline.
-- **Điều khiển qua dòng lệnh (`ukctl.exe`)**: đọc, đặt, chuyển đổi trạng thái V/E và quản lý luật ứng dụng với thời gian thực thi khoảng 30 ms mỗi lần gọi (đo thực tế: 10 lần `get` ≈ 0,32 s).
-- **Bật/tắt theo ứng dụng (`ukapps.exe`)**: tự động chuyển V/E hoặc ép tắt tiếng Việt theo từng tiến trình đang focus (tham khảo ý tưởng từ EVKey), kèm giao diện cấu hình.
-- **Tương tác an toàn với UniKey đang chạy**:
-  - `ukbridge` tìm cửa sổ `"UniKey MainWnd"`, dò mẫu lệnh máy trong `UniKeyNT.exe` và kiểm chứng bằng handle cửa sổ để **chỉ đọc** trạng thái V/E từ bộ nhớ tiến trình UniKey (không ghi bộ nhớ). Nếu chạy với bản UniKey khác không tương thích, công cụ báo lỗi rõ ràng thay vì làm hỏng UniKey.
-  - Việc chuyển chế độ được thực hiện bằng cách gửi thông điệp tương đương cú click chuột trái lên icon khay của UniKey, nhờ đó UniKey tự thực thi logic chuyển chế độ (cập nhật icon, phát âm thanh nếu có...).
+- **Vá nhị phân `UniKeyNT.exe`**:
+  - Đổi phím tắt chuyển chế độ V/E từ `Alt+Z` sang `Win+Space` và thay bộ icon khay V/E kiểu outline.
+  - Chèn thêm một import (`ukpatch.dll!UkPatchLoad`) để Windows tự động nạp `ukpatch.dll` đặt cạnh `UniKeyNT.exe`. Nếu thiếu `ukpatch.dll`, UniKey sẽ không khởi động được.
+- **CLI tích hợp trong `UniKeyNT.exe`**: đọc, đặt, chuyển đổi trạng thái V/E và quản lý luật theo ứng dụng trực tiếp qua `UniKeyNT.exe`, thời gian thực thi khoảng ~30 ms mỗi lần gọi (đo thực tế: 10 lần `--get` ≈ 0,32 s).
+- **Bật/tắt theo ứng dụng (kiểu EVKey)**: tự động chuyển V/E hoặc loại trừ (giữ tiếng Anh) theo tiến trình đang focus, mở giao diện cài đặt ngay từ menu chuột phải của icon UniKey dưới khay hệ thống hoặc qua CLI.
+
+## Cách hoạt động
+
+Khi `UniKeyNT.exe` khởi động bình thường, Windows nạp `ukpatch.dll` vào ngay bên trong tiến trình UniKey và DLL này mở một luồng **agent** để thực hiện:
+
+1. **Cửa sổ ẩn nhận lệnh**: tiếp nhận và xử lý các yêu cầu từ CLI.
+2. **Theo dõi ứng dụng đang focus**: áp dụng luật bật/tắt theo ứng dụng khi người dùng chuyển cửa sổ.
+3. **Hook `TrackPopupMenu`**: chèn mục **"Bật/tắt theo ứng dụng..."** (hoặc **"Per-app V/E rules..."** khi dùng giao diện tiếng Anh) vào menu chuột phải của icon UniKey dưới khay hệ thống, nằm ngay phía trên mục **Configuration / Bảng điều khiển**.
+
+Chi tiết tương tác nội bộ:
+
+- **Đọc trạng thái V/E**: đọc trực tiếp trong bộ nhớ của tiến trình UniKey (tìm vị trí bằng mẫu lệnh máy và kiểm chứng bằng handle cửa sổ).
+- **Chuyển chế độ V/E**: gửi đúng thông điệp click chuột trái lên icon khay của UniKey, nhờ đó UniKey tự xử lý cập nhật icon và phát âm thanh (nếu có).
+- **Chế độ dòng lệnh**: khi gọi `UniKeyNT.exe --...`, `ukpatch.dll` chuyển hướng entry point của file thực thi sang trình xử lý CLI nên UniKey không khởi động thêm lần hai.
 
 ## Cấu trúc thư mục
 
 ```text
 Unikey-Patch/
-├── UniKeyNT.exe                     # UniKey 4.6 RC2 x64 đã vá (đọc keymap.txt cùng thư mục)
-├── keymap.txt                       # Bảng phím Telex của UniKey
-├── CMakeLists.txt                   # Cấu hình build CMake
+├── UniKeyNT.exe                         # UniKey 4.6 RC2 x64 đã vá
+├── ukpatch.dll                          # DLL tính năng (được commit cùng exe)
+├── keymap.txt                           # Bảng phím Telex của UniKey
+├── CMakeLists.txt                       # Cấu hình build CMake
 ├── patches/
 │   ├── winspace/
-│   │   └── patch_unikey_winspace.py # Script vá nhị phân Win+Space và chèn icon
-│   └── icons/
-│       ├── make-icons.ps1           # Sinh bộ icon V/E kiểu outline
-│       ├── inject.ps1               # Chèn icon vào file exe
-│       └── *.ico                    # 2 file icon V/E
+│   │   └── patch_unikey_winspace.py     # Vá Win+Space thay Alt+Z và chèn icon
+│   ├── icons/
+│   │   ├── make-icons.ps1               # Sinh bộ icon V/E kiểu outline
+│   │   ├── inject.ps1                   # Chèn icon vào file exe
+│   │   └── *.ico                        # 2 file icon V/E
+│   └── loader/
+│       └── add_import.py                # Chèn import ukpatch.dll!UkPatchLoad vào exe
 ├── src/
-│   ├── common/                      # ukbridge (kết nối UniKey), appconfig (đọc/ghi ukapps.ini)
-│   ├── ukctl/                       # Mã nguồn công cụ dòng lệnh ukctl.exe
-│   └── ukapps/                      # Mã nguồn ukapps.exe (chạy nền + cửa sổ cài đặt)
+│   ├── common/                          # appconfig (luật theo ứng dụng, ukpatch.ini), version.h
+│   └── ukpatch/
+│       ├── dllmain.cpp                  # Nạp DLL và chuyển hướng chế độ dòng lệnh
+│       ├── cli.cpp                      # Xử lý các lệnh CLI
+│       ├── agent.cpp                    # Luật theo ứng dụng, mục menu khay và cửa sổ cài đặt
+│       ├── unikey.cpp                   # Đọc/chuyển trạng thái V/E trong tiến trình UniKey
+│       └── ukpatch.rc                   # Tài nguyên hộp thoại
 ├── scripts/
-│   └── build.ps1                    # Script build bằng CMake + Ninja + MinGW GCC
+│   └── build.ps1                        # Script build bằng CMake + Ninja + MinGW GCC
 ├── docs/
-│   └── vscode-vim.md                # Hướng dẫn dùng ukctl với VSCodeVim / Neovim
-├── build/                           # Thư mục trung gian khi build (bị .gitignore)
-└── bin/                             # Thư mục đầu ra chứa ukctl.exe, ukapps.exe, ukapps.ini (bị .gitignore)
+│   └── vscode-vim.md                    # Hướng dẫn dùng với VSCodeVim / Neovim
+└── build/                               # Thư mục trung gian khi build (bị .gitignore)
 ```
+
+Ngoài `build/`, file cấu hình `ukpatch.ini` và các file sao lưu `*.bak` cũng nằm trong `.gitignore`.
 
 ## Cài đặt & build
 
@@ -61,119 +83,133 @@ scoop install mingw cmake ninja
 Build và cài đặt:
 
 ```powershell
-# Build vào thư mục build/
+# Build ra build\ukpatch.dll
 pwsh scripts/build.ps1
 
-# Build và cài ukctl.exe, ukapps.exe vào bin/
-# (tự dừng và khởi động lại ukapps nếu đang chạy)
+# Cài đặt: thoát UniKey đang chạy, chép ukpatch.dll vào gốc repo,
+# chạy add_import.py lên UniKeyNT.exe rồi mở lại UniKey
 pwsh scripts/build.ps1 -Install
 
-# Các tùy chọn bổ sung: build sạch hoặc cấu hình Debug
+# Tùy chọn bổ sung: build sạch hoặc cấu hình Debug
 pwsh scripts/build.ps1 -Clean -Config Debug -Install
 ```
 
-Các file `.exe` được liên kết tĩnh, không cần DLL đi kèm.
+- Khi chạy với `-Install`, script thoát UniKey đang chạy bằng lệnh Exit của chính UniKey (không kill tiến trình; nếu UniKey không thoát trong 5 giây thì báo lỗi), chép `ukpatch.dll` ra thư mục gốc repo, chạy `add_import.py` lên `UniKeyNT.exe`, rồi mở lại UniKey.
+- `ukpatch.dll` được build tĩnh, chỉ phụ thuộc vào các DLL hệ thống của Windows.
 
-## ukctl – Công cụ dòng lệnh
+## CLI điều khiển
 
-File thực thi: `bin\ukctl.exe`.
+Mọi thao tác dòng lệnh được thực hiện bằng cách gọi trực tiếp `UniKeyNT.exe`:
 
 | Lệnh | Mô tả |
 | --- | --- |
-| `ukctl get` | In trạng thái hiện tại: `vn` hoặc `en` |
-| `ukctl set <vn\|en>` | Đặt chế độ V/E (bí danh hỗ trợ: `v`, `e`, `on`, `off`, `1`, `0`) |
-| `ukctl toggle` | Chuyển đổi qua lại V ↔ E và in ra chế độ mới |
-| `ukctl status` | Hiển thị đường dẫn UniKey, PID, handle cửa sổ và chế độ hiện tại |
-| `ukctl apps list` | Liệt kê các luật ứng dụng đang cấu hình |
-| `ukctl apps add <exe> <vn\|en\|off>` | Thêm hoặc cập nhật luật cho `<exe>` |
-| `ukctl apps remove <exe>` | Xóa luật của `<exe>` |
-| `ukctl apps ui` | Mở cửa sổ cài đặt của `ukapps` |
+| `UniKeyNT.exe --get` | In trạng thái hiện tại: `vn` hoặc `en` |
+| `UniKeyNT.exe --set <vn\|en>` | Đặt chế độ V/E (bí danh hỗ trợ: `v`, `e`, `on`, `off`, `1`, `0`) |
+| `UniKeyNT.exe --toggle` | Chuyển đổi qua lại V ↔ E và in ra chế độ mới |
+| `UniKeyNT.exe --status` | Hiển thị PID, file cấu hình và chế độ hiện tại |
+| `UniKeyNT.exe --apps list` | Liệt kê các luật ứng dụng đang cấu hình |
+| `UniKeyNT.exe --apps add <exe> <vn\|en\|off>` | Thêm hoặc cập nhật luật cho `<exe>` |
+| `UniKeyNT.exe --apps remove <exe>` | Xóa luật của `<exe>` |
+| `UniKeyNT.exe --apps ui` | Mở cửa sổ cài đặt luật theo ứng dụng |
+| `UniKeyNT.exe --help` | Hiển thị hướng dẫn sử dụng |
+| `UniKeyNT.exe --version` | Hiển thị thông tin phiên bản |
 
 **Mã thoát:**
 
 - `0`: thành công.
 - `1`: sai cú pháp lệnh.
-- `2`: UniKey chưa chạy hoặc phiên bản không được hỗ trợ.
+- `2`: UniKey chưa chạy.
 - `3`: thao tác thất bại.
 
-## ukapps – Bật/tắt theo ứng dụng
+**Lưu ý khi dùng trong PowerShell:**
 
-`ukapps.exe` chạy nền không có icon khay riêng. Có thể điều khiển qua các tham số:
+Vì `UniKeyNT.exe` là ứng dụng GUI nên PowerShell không chờ tiến trình kết thúc và không bắt được stdout khi viết `$x = & UniKeyNT.exe --get`. Hãy dùng pipe để PowerShell chờ và đọc kết quả:
 
 ```powershell
-# Mở cửa sổ cài đặt (hoặc dùng: ukctl apps ui)
-bin\ukapps.exe
-
-# Chạy nền không mở cửa sổ
-bin\ukapps.exe --background
-
-# Đọc lại cấu hình từ bin\ukapps.ini
-bin\ukapps.exe --reload
-
-# Dừng tiến trình ukapps đang chạy
-bin\ukapps.exe --quit
+.\UniKeyNT.exe --get | Out-String
+# hoặc
+.\UniKeyNT.exe --get | Write-Output
 ```
+
+Khi gõ tay trực tiếp trong terminal, kết quả vẫn được in ra (có thể xuất hiện sau dấu nhắc). Các môi trường như Node/VS Code, `cmd /c` và các script dùng pipe đều đọc stdout bình thường.
+
+## Bật/tắt theo ứng dụng
+
+Mở cửa sổ cấu hình bằng mục **"Bật/tắt theo ứng dụng..."** (giao diện tiếng Anh: **"Per-app V/E rules..."**) trong menu chuột phải của icon UniKey dưới khay, hoặc chạy `UniKeyNT.exe --apps ui`.
 
 ### Giao diện cài đặt
 
 Cửa sổ **"UniKey – Bật/tắt theo ứng dụng"** gồm:
 
-- Ô chọn ứng dụng: chọn từ danh sách ứng dụng đang mở cửa sổ, gõ trực tiếp tên `.exe`, hoặc nhấn **"Duyệt..."**.
+- Ô chọn ứng dụng: chọn từ danh sách ứng dụng đang mở, gõ trực tiếp tên `.exe`, hoặc nhấn nút **"Duyệt..."**.
 - Chọn chế độ và nút **"Thêm / Cập nhật"**.
 - Danh sách luật (nhấn phím `Delete` hoặc nút **"Xóa"** để xóa).
-- Dòng hiển thị trạng thái kết nối UniKey.
-- Tùy chọn **"Khởi động cùng Windows"** (ghi vào `HKCU\...\Run` kèm tham số `--background`).
-- Nút **"Dừng ukapps"**.
+- Dòng hiển thị trạng thái UniKey.
+- Nút **"Đóng"**.
 
 ### Cơ chế áp dụng luật
 
 - **3 chế độ luật:**
-  - `vn`: tự động chuyển sang tiếng Việt khi ứng dụng được focus.
-  - `en`: tự động chuyển sang tiếng Anh khi ứng dụng được focus.
-  - `off`: loại trừ — luôn giữ tiếng Anh; nếu người dùng bật tiếng Việt thủ công, khoảng 150 ms sau sẽ tự chuyển lại sang tiếng Anh.
-- **Chuyển đổi giữa các cửa sổ:** luật chỉ chạy khi chuyển sang ứng dụng khác; chuyển qua lại giữa các cửa sổ của cùng một ứng dụng vẫn giữ nguyên lựa chọn thủ công. Thanh taskbar, `Alt+Tab` và Start/Search được bỏ qua để không bị tính là đổi ứng dụng.
-- **Ứng dụng không có luật:** nhường cho tính năng `PerAppMode` có sẵn của UniKey 4.6 (`HKCU\Software\PkLong\UniKey`, giá trị `PerAppMode=1`, lưu trạng thái theo tiến trình vào `uk_process_state.txt` cạnh `UniKeyNT.exe`). `ukapps` áp dụng luật trễ khoảng 80 ms sau khi đổi cửa sổ để luật luôn ghi đè thao tác khôi phục của UniKey.
+  - `vn`: chuyển sang tiếng Việt khi ứng dụng được focus.
+  - `en`: chuyển sang tiếng Anh khi ứng dụng được focus.
+  - `off`: loại trừ — luôn giữ tiếng Anh; nếu bật tiếng Việt thủ công, khoảng ~150 ms sau sẽ tự chuyển về tiếng Anh.
+- **Chuyển đổi giữa các cửa sổ:** luật chỉ áp dụng khi đổi sang ứng dụng khác; chuyển qua lại giữa các cửa sổ của cùng một ứng dụng vẫn giữ nguyên lựa chọn thủ công. Thanh taskbar, `Alt+Tab` và Start/Search được bỏ qua.
+- **Ứng dụng không có luật:** nhường cho tính năng `PerAppMode` có sẵn của UniKey 4.6 (`HKCU\Software\PkLong\UniKey`, `PerAppMode=1`, lưu trạng thái ở `uk_process_state.txt`) tự nhớ. Luật của `ukpatch.dll` áp dụng trễ khoảng ~80 ms để thắng thao tác khôi phục của UniKey.
 
 ### File cấu hình
 
-Luật được lưu tại `bin\ukapps.ini`:
+Luật được lưu tại `ukpatch.ini` đặt cạnh `UniKeyNT.exe`:
 
 ```ini
 [Apps]
 windowsterminal.exe=en
 ```
 
-Nếu chỉnh sửa thủ công file này, chạy `bin\ukapps.exe --reload` để áp dụng ngay.
+Khi sửa tay file `ukpatch.ini`, có thể chạy `UniKeyNT.exe --apps list` để xem lại cấu hình. Luật mới được áp dụng ngay khi chỉnh bằng `UniKeyNT.exe --apps add/remove` hoặc qua cửa sổ cài đặt; nếu sửa tay trực tiếp file `ukpatch.ini`, cần khởi động lại UniKey để áp dụng.
 
 ## Dùng với VS Code Vim
 
-`ukctl.exe` cho phép VSCodeVim tự chuyển về tiếng Anh (`en`) khi thoát Insert mode và khôi phục lại bộ gõ trước đó khi vào lại Insert mode. Lưu ý không đặt luật `ukapps` cho `code.exe` khi sử dụng cách này để tránh xung đột. Xem hướng dẫn cấu hình chi tiết tại [docs/vscode-vim.md](docs/vscode-vim.md).
+`UniKeyNT.exe` hỗ trợ VSCodeVim tự chuyển về tiếng Anh (`en`) khi thoát Insert mode và khôi phục lại bộ gõ trước đó khi vào lại Insert mode. Lưu ý không đặt luật theo ứng dụng cho `code.exe` khi sử dụng cách này để tránh xung đột. Xem hướng dẫn cấu hình chi tiết tại [docs/vscode-vim.md](docs/vscode-vim.md).
 
-## Vá nhị phân UniKey (Win+Space, icon)
+## Vá nhị phân UniKey (Win+Space, icon, loader)
 
-Repo đã kèm sẵn `UniKeyNT.exe` đã vá ở thư mục gốc (giữ tại đây để UniKey đọc đúng `keymap.txt` cùng thư mục). Để tự vá lại trên bản `UniKeyNT.exe` gốc (cần **thoát UniKey trước khi vá**):
+Repo đã kèm sẵn `UniKeyNT.exe` đã vá cùng `ukpatch.dll` ở thư mục gốc. Nếu cần tự vá lại trên bản `UniKeyNT.exe` gốc (cần **thoát UniKey trước khi vá**), phải thực hiện đúng theo thứ tự hai bước sau:
+
+1. **Vá `Win+Space` thay `Alt+Z` và chèn icon V/E** (dùng bộ tài nguyên trong `patches/icons/`):
 
 ```powershell
 python patches/winspace/patch_unikey_winspace.py [đường_dẫn\UniKeyNT.exe ...]
 ```
 
-Mặc định script sẽ vá `UniKeyNT.exe` ở gốc repo và tự động tạo bản sao lưu `.bak`. Bộ script sinh và chèn icon nằm trong `patches/icons/` (`make-icons.ps1`, `inject.ps1`).
+2. **Chèn import `ukpatch.dll!UkPatchLoad`**:
+
+```powershell
+# Chèn import (thêm section .ukimp, tạo backup UniKeyNT.exe.pre-loader.bak)
+python patches/loader/add_import.py UniKeyNT.exe
+
+# Kiểm tra trạng thái import đã được chèn hay chưa
+python patches/loader/add_import.py --check UniKeyNT.exe
+```
+
+- **Thứ tự bắt buộc**: phải chạy bước (1) trước bước (2), vì `patch_unikey_winspace.py` ghi lại `.rsrc` bằng `UpdateResource`.
+- Script `add_import.py` hoạt động theo kiểu idempotent (chạy lại không gây lỗi), tự tạo bản sao lưu `UniKeyNT.exe.pre-loader.bak`, và xóa mục chữ ký số cũ đã mất hiệu lực.
 
 ## Giới hạn đã biết
 
-- **Chỉ hỗ trợ UniKey x64**: không hoạt động với bản UniKey x86.
-- **Quyền admin**: nếu `UniKeyNT.exe` đang chạy với quyền Administrator thì `ukctl.exe` và `ukapps.exe` cũng phải chạy với quyền Administrator.
-- **Phụ thuộc cấu trúc nhị phân UniKey 4.6**: `ukbridge` đọc bộ nhớ dựa trên mẫu lệnh máy của UniKey 4.6 RC2 x64 (build 230919); các phiên bản/build khác có thể không được hỗ trợ và sẽ trả về mã lỗi rõ ràng.
-- **`ukapps` không có icon khay**: việc mở giao diện cấu hình hoặc dừng tiến trình thực hiện qua tham số dòng lệnh hoặc `ukctl apps ui`.
+- **Chỉ hỗ trợ UniKey x64 4.6 RC2** (build 230919): không hoạt động với bản x86 hoặc phiên bản khác.
+- **`ukpatch.dll` phải nằm cạnh `UniKeyNT.exe`**: thiếu `ukpatch.dll` thì UniKey không khởi động được.
+- **Chữ ký số gốc không còn**: vì `UniKeyNT.exe` đã bị sửa đổi, mục chữ ký số gốc của UniKey đã mất hiệu lực và bị xóa.
+- **Khác mức quyền admin (UIPI)**: nếu `UniKeyNT.exe` đang chạy với quyền Administrator còn tiến trình gọi CLI chạy ở quyền người dùng thường, CLI sẽ không gửi lệnh được cho UniKey.
 
 ## Ghi chú phát triển
 
-Dự án này được thực hiện theo mô hình phối hợp 2 agent:
+Dự án được phát triển qua hai vòng theo mô hình phối hợp 2 agent:
 
-- **Claude Code (agent chính)**: đảm nhận các phần lõi kỹ thuật gồm dịch ngược giao tiếp nội bộ của UniKey 4.6, phát triển `ukbridge`, `ukctl`, `ukapps` và kiểm thử trực tiếp với tiến trình UniKey đang chạy.
-- **Antigravity CLI (`agy`, agent phụ)**: đảm nhận các tác vụ phụ trợ và ngôn ngữ gồm tóm tắt cơ chế theo ứng dụng của EVKey từ tài liệu tiếng Việt, viết `scripts/build.ps1`, `.gitignore` và biên soạn bộ tài liệu tiếng Việt này.
+- Vòng 1 xây dựng công cụ chạy kèm (`ukctl`/`ukapps`) đọc bộ nhớ UniKey từ tiến trình ngoài; vòng 2 chuyển sang vá thẳng vào `UniKeyNT.exe` theo yêu cầu vì UniKey 4.6 là bản cuối cùng.
+- **Claude Code (agent chính)**: dịch ngược UniKey 4.6, viết `ukpatch.dll` và kiểm thử trực tiếp với UniKey thật.
+- **Antigravity CLI (`agy`, agent phụ)**: tóm tắt tính năng EVKey, viết `scripts/build.ps1` (bao gồm cả luồng `-Install` mới), `.gitignore`, `patches/loader/add_import.py` (agent chính bổ sung phần xóa mục chữ ký số cũ), và biên soạn bộ tài liệu tiếng Việt.
 
-Mọi thay đổi từ agent phụ đều được agent chính rà soát trước khi giữ lại trong repo.
+Mọi thay đổi của agent phụ đều được agent chính rà soát và kiểm thử.
 
 ## Giấy phép & ghi công
 

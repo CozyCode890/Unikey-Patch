@@ -37,6 +37,15 @@ bool parseRule(const std::wstring& in, AppRule* out) {
     return false;
 }
 
+int parseMode(const std::wstring& in) {
+    std::wstring s = lower(trim(in));
+    if (s == L"vn" || s == L"vi" || s == L"v" || s == L"on" || s == L"1" || s == L"viet" || s == L"vietnamese") return 1;
+    if (s == L"en" || s == L"e" || s == L"off" || s == L"0" || s == L"eng" || s == L"english") return 0;
+    return -1;
+}
+
+const wchar_t* modeName(int state) { return state == 1 ? L"vn" : state == 0 ? L"en" : L"?"; }
+
 std::wstring exeKey(const std::wstring& pathOrName) {
     std::wstring s = trim(pathOrName);
     size_t slash = s.find_last_of(L"\\/");
@@ -46,7 +55,7 @@ std::wstring exeKey(const std::wstring& pathOrName) {
     return s;
 }
 
-std::wstring moduleDir() {
+std::wstring exeDir() {
     std::vector<wchar_t> buf(MAX_PATH);
     for (;;) {
         DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
@@ -59,7 +68,7 @@ std::wstring moduleDir() {
     return slash == std::wstring::npos ? L"." : p.substr(0, slash);
 }
 
-std::wstring AppConfig::path() { return moduleDir() + L"\\ukapps.ini"; }
+std::wstring AppConfig::path() { return exeDir() + L"\\ukpatch.ini"; }
 
 bool AppConfig::load() {
     const std::wstring file = path();

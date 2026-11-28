@@ -12,8 +12,7 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $BuildDir = Join-Path $RepoRoot 'build'
-$BinDir   = Join-Path $RepoRoot 'bin'
-$UkAppsExe = Join-Path $BinDir 'ukapps.exe'
+$BuiltDll = Join-Path $BuildDir 'ukpatch.dll'
 
 # Ensure required CLI tool is available on PATH, adding fallback directory for this session if needed.
 function Ensure-Tool {
@@ -64,42 +63,89 @@ if ($LASTEXITCODE -ne 0) {
     throw "CMake build failed with exit code $LASTEXITCODE."
 }
 
+$Exe = Join-Path $RepoRoot 'UniKeyNT.exe'
+$InstalledDll = Join-Path $RepoRoot 'ukpatch.dll'
+
 if ($Install) {
-    # Stop running ukapps.exe from <root>\bin before overwriting binaries.
+    # Find running UniKeyNT.exe processes matching the repository root path.
     $wasRunning = $false
-    $expectedPath = [System.IO.Path]::GetFullPath($UkAppsExe)
-    $runningProcs = @(Get-Process -Name 'ukapps' -ErrorAction SilentlyContinue | Where-Object {
+    $expectedPath = [System.IO.Path]::GetFullPath($Exe)
+    $runningProcs = @(Get-Process -Name 'UniKeyNT' -ErrorAction SilentlyContinue | Where-Object {
         $_.Path -and [string]::Equals([System.IO.Path]::GetFullPath($_.Path), $expectedPath, [System.StringComparison]::OrdinalIgnoreCase)
     })
 
     if ($runningProcs.Count -gt 0) {
         $wasRunning = $true
-        if (Test-Path $UkAppsExe) {
-            & $UkAppsExe --quit
+
+        # Load Win32 helper once to send WM_COMMAND Exit (1000) to "UniKey MainWnd".
+        if (-not ('UniKeyWindowHelper' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class UniKeyWindowHelper {
+    private const uint WM_COMMAND = 0x0111;
+    private static readonly IntPtr ID_EXIT = new IntPtr(1000);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string lpszClass, string lpszWindow);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+    public static bool SendExit(int pid) {
+        IntPtr hwnd = IntPtr.Zero;
+        while ((hwnd = FindWindowEx(IntPtr.Zero, hwnd, "UniKey MainWnd", null)) != IntPtr.Zero) {
+            uint windowPid = 0;
+            GetWindowThreadProcessId(hwnd, out windowPid);
+            if (windowPid == (uint)pid) {
+                return PostMessage(hwnd, WM_COMMAND, ID_EXIT, IntPtr.Zero);
+            }
         }
-        $runningProcs | Wait-Process -Timeout 3 -ErrorAction SilentlyContinue
+        return false;
+    }
+}
+'@
+        }
+
+        foreach ($proc in $runningProcs) {
+            [void][UniKeyWindowHelper]::SendExit($proc.Id)
+        }
+
+        $runningProcs | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
+        $remaining = @(Get-Process -Name 'UniKeyNT' -ErrorAction SilentlyContinue | Where-Object {
+            $_.Path -and [string]::Equals([System.IO.Path]::GetFullPath($_.Path), $expectedPath, [System.StringComparison]::OrdinalIgnoreCase)
+        })
+        if ($remaining.Count -gt 0) {
+            throw 'UniKey did not exit; close it from the tray and re-run'
+        }
     }
 
-    & cmake --install $BuildDir --prefix $RepoRoot
+    # Deploy built DLL beside UniKeyNT.exe and ensure the loader import is patched.
+    Copy-Item -Path $BuiltDll -Destination $InstalledDll -Force
+
+    & python (Join-Path $RepoRoot 'patches\loader\add_import.py') $Exe
     if ($LASTEXITCODE -ne 0) {
-        throw "CMake install failed with exit code $LASTEXITCODE."
+        throw "add_import.py failed with exit code $LASTEXITCODE."
     }
 
-    # Restart ukapps.exe in background mode if it was running prior to install.
-    if ($wasRunning -and (Test-Path $UkAppsExe)) {
-        Start-Process -FilePath $UkAppsExe -ArgumentList '--background'
+    # Relaunch UniKeyNT.exe if it was running before install.
+    if ($wasRunning) {
+        Start-Process -FilePath $Exe -WorkingDirectory $RepoRoot
     }
 }
 
-# Print paths of built and installed executables.
-Write-Host "Built executables:"
-Get-ChildItem -Path $BuildDir -Filter '*.exe' -File -ErrorAction SilentlyContinue | ForEach-Object {
-    Write-Host "  $($_.FullName)"
-}
+# Print built DLL path and install verification hint.
+Write-Host "Built DLL:"
+Write-Host "  $BuiltDll"
 
-if ($Install -and (Test-Path $BinDir)) {
-    Write-Host "Installed executables:"
-    Get-ChildItem -Path $BinDir -Filter '*.exe' -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
-        Write-Host "  $($_.FullName)"
-    }
+if ($Install) {
+    Write-Host "Installed DLL:"
+    Write-Host "  $InstalledDll"
+    Write-Host "Verify status with:"
+    Write-Host "  & `"$Exe`" --status"
 }
