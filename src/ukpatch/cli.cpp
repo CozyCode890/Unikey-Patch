@@ -54,7 +54,8 @@ void err(const std::wstring& s) { write(g_err, L"UniKey: " + s + L"\n"); }
 
 void usage() {
     write(g_out,
-          L"UniKey 4.6 + ukpatch " UKPATCH_VERSION_W L"\n"
+          UNIKEY_BASE_W L"\n"
+          L"Unikey-Patch " UKPATCH_VERSION_W L" (ukpatch.dll)\n"
           L"\n"
           L"  UniKeyNT.exe --get                print current mode: vn | en\n"
           L"  UniKeyNT.exe --set <vn|en>        switch to Vietnamese / English (aliases: v e on off 1 0)\n"
@@ -153,7 +154,11 @@ int run() {
     a[0] = a[0].substr(2);  // drop "--"
 
     if (a[0] == L"help") { usage(); return kOk; }
-    if (a[0] == L"version") { outln(L"ukpatch " UKPATCH_VERSION_W); return kOk; }
+    if (a[0] == L"version") {
+        outln(L"Unikey-Patch " UKPATCH_VERSION_W);
+        outln(UNIKEY_BASE_W);
+        return kOk;
+    }
     if (a[0] == L"apps") return cmdApps(a);
     if (a[0] == L"get") return stateResult(send(kMsgGet));
     if (a[0] == L"toggle") return stateResult(send(kMsgToggle));

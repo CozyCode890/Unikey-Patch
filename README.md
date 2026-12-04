@@ -12,6 +12,7 @@ Bản vá nhị phân và DLL mở rộng cho **UniKey 4.6 RC2 x64** (build 2309
 - [Bật/tắt theo ứng dụng](#bậttắt-theo-ứng-dụng)
 - [Dùng với VS Code Vim](#dùng-với-vs-code-vim)
 - [Vá nhị phân UniKey (Win+Space, icon, loader)](#vá-nhị-phân-unikey-winspace-icon-loader)
+- [Phiên bản & phát hành](#phiên-bản--phát-hành)
 - [Giới hạn đã biết](#giới-hạn-đã-biết)
 - [Ghi chú phát triển](#ghi-chú-phát-triển)
 - [Giấy phép & ghi công](#giấy-phép--ghi-công)
@@ -64,7 +65,10 @@ Unikey-Patch/
 │       ├── agent.cpp                    # Luật theo ứng dụng, mục menu khay và cửa sổ cài đặt
 │       ├── unikey.cpp                   # Đọc/chuyển trạng thái V/E trong tiến trình UniKey
 │       └── ukpatch.rc                   # Tài nguyên hộp thoại
+├── .github/workflows/release.yml       # CI: build + phát hành khi đẩy tag vX.Y.Z
+├── CHANGELOG.md                         # Lịch sử thay đổi theo phiên bản của patch
 ├── scripts/
+│   ├── release-notes.ps1                # Trích release notes từ CHANGELOG.md
 │   └── build.ps1                        # Script build bằng CMake + Ninja + MinGW GCC
 ├── docs/
 │   └── vscode-vim.md                    # Hướng dẫn dùng với VSCodeVim / Neovim
@@ -195,6 +199,20 @@ python patches/loader/add_import.py --check UniKeyNT.exe
 
 - **Thứ tự bắt buộc**: phải chạy bước (1) trước bước (2), vì `patch_unikey_winspace.py` ghi lại `.rsrc` bằng `UpdateResource`.
 - Script `add_import.py` hoạt động theo kiểu idempotent (chạy lại không gây lỗi), tự tạo bản sao lưu `UniKeyNT.exe.pre-loader.bak`, và xóa mục chữ ký số cũ đã mất hiệu lực.
+
+## Phiên bản & phát hành
+
+- Số phiên bản `vX.Y.Z` là phiên bản của **bộ patch** (Unikey-Patch). UniKey bên trong luôn là **UniKey 4.6 RC2 (build 230919) của Phạm Kim Long**; `UniKeyNT.exe --version` in cả hai dòng.
+- Lịch sử thay đổi theo từng phiên bản: [CHANGELOG.md](CHANGELOG.md). Mỗi phiên bản có một tag `vX.Y.Z` trỏ tới commit tương ứng.
+- Phát hành: tăng `UKPATCH_VERSION` trong `src/common/version.h`, ghi mục mới trong `CHANGELOG.md`, commit, rồi đẩy tag:
+
+```powershell
+git tag -a v2.3.0 -m "Unikey-Patch 2.3.0"
+git push origin v2.3.0
+```
+
+- Workflow `.github/workflows/release.yml` (GitHub Actions, Windows + MSYS2 UCRT64) sẽ: kiểm tra tag khớp `version.h`, build `ukpatch.dll`, kiểm tra `UniKeyNT.exe` có import `ukpatch.dll`, chạy thử `UniKeyNT.exe --version` / `--get`, rồi tạo GitHub Release kèm `UniKey-4.6RC2-patch-vX.Y.Z-x64.zip` và file `.sha256`. Nội dung release lấy từ mục tương ứng trong `CHANGELOG.md` (`scripts/release-notes.ps1`).
+- Phát hành lại một tag đã có: chạy workflow **Release** thủ công (workflow_dispatch) với tham số `tag`.
 
 ## Giới hạn đã biết
 

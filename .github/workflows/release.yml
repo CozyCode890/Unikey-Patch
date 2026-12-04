@@ -1,0 +1,108 @@
+# Builds ukpatch.dll and publishes a GitHub release of the patched UniKey when
+# a patch version tag (vX.Y.Z) is pushed. The version is the patch set's
+# version; UniKey itself stays 4.6 RC2 (build 230919) by Pham Kim Long.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and release, e.g. v2.3.0'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Check tag matches src/common/version.h
+        id: ver
+        run: |
+          if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+)$') { throw "Tag '$env:TAG' is not vX.Y.Z" }
+          $version = $Matches[1]
+          $header = Get-Content src/common/version.h -Raw
+          if ($header -notmatch '#define UKPATCH_VERSION "([^"]+)"') { throw 'UKPATCH_VERSION not found in version.h' }
+          if ($Matches[1] -ne $version) { throw "Tag $env:TAG does not match version.h ($($Matches[1]))" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "asset=UniKey-4.6RC2-patch-v$version-x64" >> $env:GITHUB_OUTPUT
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+
+      - name: Build ukpatch.dll
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      - name: Check UniKeyNT.exe imports ukpatch.dll
+        run: python patches/loader/add_import.py UniKeyNT.exe --check
+
+      - name: Stage package
+        run: |
+          $stage = New-Item -ItemType Directory -Force "dist/${{ steps.ver.outputs.asset }}"
+          Copy-Item UniKeyNT.exe, keymap.txt, README.md, CHANGELOG.md $stage
+          Copy-Item build/ukpatch.dll $stage
+          New-Item -ItemType Directory -Force "$stage/docs" | Out-Null
+          Copy-Item docs/vscode-vim.md "$stage/docs"
+
+      - name: Smoke test (exe loads ukpatch.dll, CLI answers)
+        run: |
+          $exe = Resolve-Path "dist/${{ steps.ver.outputs.asset }}/UniKeyNT.exe"
+          function Invoke-Cli([string[]]$cliArgs) {
+            $psi = [System.Diagnostics.ProcessStartInfo]::new($exe)
+            foreach ($a in $cliArgs) { $psi.ArgumentList.Add($a) }
+            $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
+            $p = [System.Diagnostics.Process]::Start($psi)
+            if (-not $p.WaitForExit(30000)) { $p.Kill(); throw "UniKeyNT.exe $cliArgs timed out" }
+            [pscustomobject]@{ Code = $p.ExitCode; Out = $p.StandardOutput.ReadToEnd(); Err = $p.StandardError.ReadToEnd() }
+          }
+          $v = Invoke-Cli @('--version')
+          $v.Out
+          if ($v.Code -ne 0 -or $v.Out -notmatch "Unikey-Patch ${{ steps.ver.outputs.version }}") {
+            throw "--version failed (exit $($v.Code)): $($v.Out) $($v.Err)"
+          }
+          # No UniKey instance runs on the runner: --get must report exit code 2.
+          $g = Invoke-Cli @('--get')
+          if ($g.Code -ne 2) { throw "--get expected exit 2, got $($g.Code): $($g.Out) $($g.Err)" }
+
+      - name: Zip and checksum
+        id: pkg
+        run: |
+          $asset = '${{ steps.ver.outputs.asset }}'
+          Compress-Archive -Path "dist/$asset" -DestinationPath "dist/$asset.zip" -Force
+          $hash = (Get-FileHash "dist/$asset.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $asset.zip" | Set-Content -Encoding ascii "dist/$asset.zip.sha256"
+          pwsh scripts/release-notes.ps1 -Version '${{ steps.ver.outputs.version }}' -OutFile dist/notes.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: UniKey 4.6 RC2 + Unikey-Patch ${{ env.TAG }}
+          body_path: dist/notes.md
+          files: |
+            dist/${{ steps.ver.outputs.asset }}.zip
+            dist/${{ steps.ver.outputs.asset }}.zip.sha256
