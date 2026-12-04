@@ -11,6 +11,10 @@ on:
       tag:
         description: 'Existing tag to build and release, e.g. v2.3.0'
         required: true
+      publish:
+        description: 'Publish the GitHub Release (off = dry run: build and test, keep the zip as a run artifact)'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -28,7 +32,7 @@ jobs:
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
 
@@ -98,7 +102,19 @@ jobs:
           "$hash  $asset.zip" | Set-Content -Encoding ascii "dist/$asset.zip.sha256"
           pwsh scripts/release-notes.ps1 -Version '${{ steps.ver.outputs.version }}' -OutFile dist/notes.md
 
-      - uses: softprops/action-gh-release@v2
+      - name: Keep package as run artifact (dry run)
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.ver.outputs.asset }}
+          path: |
+            dist/${{ steps.ver.outputs.asset }}.zip
+            dist/${{ steps.ver.outputs.asset }}.zip.sha256
+            dist/notes.md
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' || inputs.publish
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG }}
           name: UniKey 4.6 RC2 + Unikey-Patch ${{ env.TAG }}

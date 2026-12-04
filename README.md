@@ -213,6 +213,11 @@ git push origin v2.3.0
 
 - Workflow `.github/workflows/release.yml` (GitHub Actions, Windows + MSYS2 UCRT64) sẽ: kiểm tra tag khớp `version.h`, build `ukpatch.dll`, kiểm tra `UniKeyNT.exe` có import `ukpatch.dll`, chạy thử `UniKeyNT.exe --version` / `--get`, rồi tạo GitHub Release kèm `UniKey-4.6RC2-patch-vX.Y.Z-x64.zip` và file `.sha256`. Nội dung release lấy từ mục tương ứng trong `CHANGELOG.md` (`scripts/release-notes.ps1`).
 - Phát hành lại một tag đã có: chạy workflow **Release** thủ công (workflow_dispatch) với tham số `tag`.
+- Chạy thử không phát hành: chạy workflow **Release** thủ công, bỏ chọn `publish`; workflow vẫn build và smoke test, file zip được giữ ở mục Artifacts của lần chạy:
+
+```powershell
+gh workflow run release.yml -f tag=v2.3.0 -f publish=false
+```
 
 ## Giới hạn đã biết
 
